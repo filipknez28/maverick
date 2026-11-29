@@ -402,7 +402,7 @@ function trackSession(active,h,bd,shares,lsTs){
     else if(!fresh&&sess.lastSeenFresh&&now-sess.lastSeenFresh>GAP)endSess(sess.lastShareMs||sess.lastSeenFresh); /* izklop: seja se konča pri zadnjem delu, odštetega je zamik detekcije */
     else if(shares!=null&&sess.shares!=null&&shares===sess.shares&&now-sess.last>GAP)endSess(sess.lastShareMs||sess.last); /* ni napredka */
   }
-  if(!sess&&(fresh||active))sess={start:now,best:0,bestDiff:0,sum:0,n:0,last:now,shares:shares,lastSeenFresh:fresh?now:null};
+  if(!sess&&(fresh||active))sess={start:(fresh&&window._auth)?window._auth*1000:now,best:0,bestDiff:0,sum:0,n:0,last:now,shares:shares,lastSeenFresh:fresh?now:null}; /* stran odprta sredi seje: začetek je prva prijava naprave na pool */
   if(sess){
     if(fresh||active){
       if(h>sess.best)sess.best=h;
@@ -481,6 +481,7 @@ function paint(j,net){
   const nows=Math.floor(Date.now()/1000);
   const freshShare=j.lastshare&&nows-j.lastshare<150; /* zadnji del starejši od 2,5 min = naprava ne pošilja več */
   const active=freshShare; /* h1m/h5m sta drseči povprečji in ugasneta šele čez nekaj minut, zato ju ne uporabljam za status */
+  window._auth=j.authorised||0; /* pravi čas povezave s poola (kadar se naprava znova prijavi, se spremeni) */
   const showH=h1m>0?h1m:h5m;
   $('hNow').textContent=(showH/1e3).toLocaleString('sl-SI',{maximumFractionDigits:0});
   $('hNowUnit').textContent='kH/s';
@@ -494,7 +495,8 @@ function paint(j,net){
   $('state').textContent=active?'mining':'čaka na delo …';
   pushHist(showH);
   trackSession(active,showH,j.bestshare||0,(typeof j.shares==='number')?j.shares:null,j.lastshare||0);
-  $('uptime').textContent=sess?up(sess.start/1000):'···';
+  const authSec=j.authorised||((sess&&sess.start)?sess.start/1000:0);
+  $('uptime').textContent=authSec>0?up(authSec):'···';
   /* loterija */
   const D=net.currentDifficulty||0,nh=net.currentHashrate||0;
   if(D>0&&showH>0){
