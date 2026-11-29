@@ -498,7 +498,7 @@ function paint(j,net){
   const freshShare=j.lastshare&&nows-j.lastshare<150; /* zadnji del starejši od 2,5 min = naprava ne pošilja več */
   const active=freshShare; /* h1m/h5m sta drseči povprečji in ugasneta šele čez nekaj minut, zato ju ne uporabljam za status */
   const runStart=runStartFromRows(poolHist,Date.now());
-  window._conn=runStart?runStart/1000:(j.authorised||0); /* začetek trenutne runde po CSV poola (~24 h); rezerva: authorised */
+  window._conn=runStart?runStart/1000:((freshShare&&j.authorised)||0); /* začetek trenutne runde po CSV poola (~24 h); če je CSV še zastarel, authorised samo pri živih delih */
   const showH=h1m>0?h1m:h5m;
   $('hNow').textContent=(showH/1e3).toLocaleString('sl-SI',{maximumFractionDigits:0});
   $('hNowUnit').textContent='kH/s';
