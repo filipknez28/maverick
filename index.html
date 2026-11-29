@@ -209,7 +209,7 @@ footer a:hover{opacity:.8;text-decoration:underline}
     <div class="card"><b>Dela (shares)</b><div class="v" id="shares">···</div><div class="s">worker Maverick</div></div>
     <div class="card"><b>Najtežja dela (diff)</b><div class="v" id="bestdiff">···</div><div class="s">najtežja najdena dela</div></div>
     <div class="card"><b>Zadnja dela</b><div class="v" id="lastshare">···</div><div class="s">čas od zadnjega dela</div></div>
-    <div class="card"><b>Povezan od</b><div class="v" id="uptime">···</div><div class="s">odkar Maverick deluje</div></div>
+    <div class="card"><b>Povezan od</b><div class="v" id="uptime">···</div><div class="s">odkar Maverick neprekinjeno deluje</div></div>
   </section>
 
   <section class="panel lot">
@@ -300,16 +300,17 @@ function fmtYears(y){
   if(y>=1e3)return '~'+Math.round(y).toLocaleString('sl-SI')+' let';
   return '~'+Math.round(y)+' let';
 }
+function dni(n){return n+(n===1?' dan':' dni');}
 function ago(ts){const s=Math.max(0,Math.floor(Date.now()/1000-ts));
   if(s<10)return 'pravkar';if(s<90)return s+' s nazaj';if(s<3600)return Math.round(s/60)+' min nazaj';
-  if(s<86400)return Math.round(s/3600)+' h nazaj';return Math.round(s/86400)+' dni nazaj';}
+  if(s<86400)return Math.round(s/3600)+' h nazaj';return dni(Math.round(s/86400))+' nazaj';}
 function up(ts){const s=Math.max(0,Math.floor(Date.now()/1000-ts));
-  if(s<3600)return Math.max(1,Math.round(s/60))+' min';if(s<86400)return Math.round(s/3600)+' h';return Math.round(s/86400)+' dni';}
+  if(s<3600)return Math.max(1,Math.round(s/60))+' min';if(s<86400)return Math.round(s/3600)+' h';return dni(Math.round(s/86400));}
 function dur(ms){const s=Math.max(0,Math.round(ms/1000));
   if(s<3600)return Math.max(1,Math.round(s/60))+' min';
   const h=Math.floor(s/3600),m=Math.round((s%3600)/60);
   if(h<24)return h+' h '+m+' min';
-  return Math.floor(h/24)+' dni '+(h%24)+' h';}
+  return dni(Math.floor(h/24))+' '+(h%24)+' h';}
 /* graf: potek moči z obdobji 1 h / 6 h / 24 h */
 let hist=[];try{hist=JSON.parse(localStorage.getItem('maverick_hist')||'[]');}catch(e){}
 let view=[]; /* trenutno prikazane točke (glede na izbrano obdobje) */
@@ -317,6 +318,19 @@ const RANGES=[3600000,21600000,86400000];
 let RANGE=parseInt(localStorage.getItem('maverick_range')||'3600000',10);
 if(!RANGES.includes(RANGE))RANGE=3600000;
 let poolHist=[];try{poolHist=JSON.parse(localStorage.getItem('maverick_poolhist')||'[]');}catch(e){}
+function runStartFromRows(rows,nowMs){
+  /* začetek trenutne neprekinjene runde: od najnovejšega vzorca s poola hodim nazaj,
+     dokler je razmik med vzorci <= 45 min. Daljša luknja pomeni izklop. */
+  if(!rows||rows.length<2)return 0;
+  const r=rows.slice().sort((a,b)=>a.t-b.t);
+  if(nowMs-r[r.length-1].t>45*60*1000)return 0;
+  let start=r[r.length-1].t;
+  for(let i=r.length-2;i>=0;i--){
+    if(r[i+1].t-r[i].t>45*60*1000)break;
+    start=r[i].t;
+  }
+  return start;
+}
 function parsePoolCSV(txt){
   const u={'':1,'K':1e3,'M':1e6,'G':1e9,'T':1e12};
   const out=[];
@@ -332,7 +346,9 @@ async function loadPoolHist(){
   try{
     const r=await fetch('/api/history');if(!r.ok)return;
     const rows=parsePoolCSV(await r.text());
-    if(rows.length){poolHist=rows;try{localStorage.setItem('maverick_poolhist',JSON.stringify(rows));}catch(e){}drawSpark();}
+    if(rows.length){poolHist=rows;try{localStorage.setItem('maverick_poolhist',JSON.stringify(rows));}catch(e){}drawSpark();
+      const rs=runStartFromRows(rows,Date.now());
+      if(rs>0){window._conn=rs/1000;const el=$('uptime');if(el&&window._conn>0)el.textContent=up(window._conn);}}
   }catch(e){}
 }
 loadPoolHist();setInterval(loadPoolHist,5*60*1000);
@@ -402,7 +418,7 @@ function trackSession(active,h,bd,shares,lsTs){
     else if(!fresh&&sess.lastSeenFresh&&now-sess.lastSeenFresh>GAP)endSess(sess.lastShareMs||sess.lastSeenFresh); /* izklop: seja se konča pri zadnjem delu, odštetega je zamik detekcije */
     else if(shares!=null&&sess.shares!=null&&shares===sess.shares&&now-sess.last>GAP)endSess(sess.lastShareMs||sess.last); /* ni napredka */
   }
-  if(!sess&&(fresh||active))sess={start:(fresh&&window._auth)?window._auth*1000:now,best:0,bestDiff:0,sum:0,n:0,last:now,shares:shares,lastSeenFresh:fresh?now:null}; /* stran odprta sredi seje: začetek je prva prijava naprave na pool */
+  if(!sess&&(fresh||active))sess={start:(fresh&&window._conn)?window._conn*1000:now,best:0,bestDiff:0,sum:0,n:0,last:now,shares:shares,lastSeenFresh:fresh?now:null}; /* stran odprta sredi seje: začetek je prva prijava naprave na pool */
   if(sess){
     if(fresh||active){
       if(h>sess.best)sess.best=h;
@@ -477,11 +493,12 @@ spSvg.addEventListener('pointermove',e=>{if(spDrag)sparkShow(e);});
 ['pointerup','pointercancel'].forEach(t=>spSvg.addEventListener(t,()=>{spDrag=false;sparkHide();}));
 spSvg.addEventListener('pointerleave',()=>{if(!spDrag)sparkHide();});
 function paint(j,net){
-  const h1m=parseH(j.hashrate1m),h5m=parseH(j.hashrate5m),h1h=parseH(j.hashrate1h),h1d=parseH(j.hashrate1d),h7d=parseH(j.hashrate7d);
+  const h1m=parseH(j.hashrate1m),h5m=parseH(j.hashrate5m),h1h=parseH(j.hashrate1hr||j.hashrate1h),h1d=parseH(j.hashrate1d),h7d=parseH(j.hashrate7d);
   const nows=Math.floor(Date.now()/1000);
   const freshShare=j.lastshare&&nows-j.lastshare<150; /* zadnji del starejši od 2,5 min = naprava ne pošilja več */
   const active=freshShare; /* h1m/h5m sta drseči povprečji in ugasneta šele čez nekaj minut, zato ju ne uporabljam za status */
-  window._auth=j.authorised||0; /* pravi čas povezave s poola (kadar se naprava znova prijavi, se spremeni) */
+  const runStart=runStartFromRows(poolHist,Date.now());
+  window._conn=runStart?runStart/1000:(j.authorised||0); /* začetek trenutne runde po CSV poola (~24 h); rezerva: authorised */
   const showH=h1m>0?h1m:h5m;
   $('hNow').textContent=(showH/1e3).toLocaleString('sl-SI',{maximumFractionDigits:0});
   $('hNowUnit').textContent='kH/s';
@@ -495,8 +512,7 @@ function paint(j,net){
   $('state').textContent=active?'mining':'čaka na delo …';
   pushHist(showH);
   trackSession(active,showH,j.bestshare||0,(typeof j.shares==='number')?j.shares:null,j.lastshare||0);
-  const authSec=j.authorised||((sess&&sess.start)?sess.start/1000:0);
-  $('uptime').textContent=authSec>0?up(authSec):'···';
+  $('uptime').textContent=window._conn>0?up(window._conn):'···';
   /* loterija */
   const D=net.currentDifficulty||0,nh=net.currentHashrate||0;
   if(D>0&&showH>0){
@@ -525,7 +541,7 @@ async function tick(){
   }catch(e){$('state').textContent='ni povezan';$('dot').className='dot';}
 }
 function demoData(){const h=Math.round(560+Math.random()*180)*1e3;
-  return{hashrate1m:String(Math.round(h/1000))+'K',hashrate5m:String(Math.round(h*0.8/1000))+'K',hashrate1h:String(Math.round(h*0.5/1000))+'K',hashrate1d:'6.41K',hashrate7d:'922',
+  return{hashrate1m:String(Math.round(h/1000))+'K',hashrate5m:String(Math.round(h*0.8/1000))+'K',hashrate1hr:String(Math.round(h*0.5/1000))+'K',hashrate1d:'6.41K',hashrate7d:'922',
     shares:131+Math.floor(Math.random()*40),bestever:0.098,bestshare:0.098,lastshare:Math.floor(Date.now()/1000)-40,
     authorised:Math.floor(Date.now()/1000)-1700};}
 function demoNet(){return{currentDifficulty:1.348e14,currentHashrate:9.7e20};}
